@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Montserrat } from "next/font/google";
 import localFont from "next/font/local";
 import DragonPreloader from "@/components/preloader/DragonPreloader";
@@ -31,6 +31,12 @@ export const metadata: Metadata = {
   description: "Malda Food House — Pure Special Chinese",
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 const PRELOADER_SKIP_SCRIPT = `
 try {
   var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
@@ -55,6 +61,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${montserrat.variable} ${masterChinese.variable} h-full antialiased`}
     >
       <head>
+        <link
+          rel="preload"
+          as="image"
+          href="/logo/dragon-isolated.webp"
+          type="image/webp"
+          fetchPriority="high"
+        />
+        <link
+          rel="preload"
+          as="image"
+          href="/logo/malda-logo-no-dragon.webp"
+          type="image/webp"
+          fetchPriority="high"
+        />
         <script dangerouslySetInnerHTML={{ __html: PRELOADER_SKIP_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col bg-[#380002] text-[#FFF8F0]">

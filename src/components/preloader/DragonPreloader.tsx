@@ -19,16 +19,16 @@ import {
 
 gsap.registerPlugin(MotionPathPlugin);
 
-const ASSET_NO_DRAGON = "/logo/malda-logo-no-dragon.png";
-const ASSET_DRAGON = "/logo/dragon-isolated.png";
-const ASSET_ORIGINAL = "/logo/malda-logo-original.jpg";
+const ASSET_NO_DRAGON = "/logo/malda-logo-no-dragon.webp";
+const ASSET_DRAGON = "/logo/dragon-isolated.webp";
+const ASSET_ORIGINAL = "/logo/malda-logo-original.webp";
 
-// Slow, majestic flight speed: 1 full lap around the logo (~3.6s), smooth dive, then curtain rise
+// Slow, majestic flight speed: 1 full lap around the logo (~3s), continues orbiting if page is still loading
 const ORBIT_REVOLUTION_SECONDS = 3;
 const WAVE_ANGULAR_SPEED = 7.4; // rad/s travelling head -> tail
 const MIN_ROTATIONS_BEFORE_RETURN = 1;
 const ENTRY_SECTOR = 0.88;
-const MAX_READINESS_WAIT_MS = 9500;
+const MAX_READINESS_WAIT_MS = 30000;
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -139,6 +139,7 @@ export default function DragonPreloader() {
 
   const overlayRef = useRef<HTMLDivElement>(null);
   const logoBoxRef = useRef<HTMLDivElement>(null);
+  const ringLogoRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const finalLogoRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
@@ -221,6 +222,9 @@ export default function DragonPreloader() {
         // Proceed to graceful exit even if asset prefetch failed
       }
       if (!active) return;
+      if (ringLogoRef.current) {
+        gsap.set(ringLogoRef.current, { opacity: 1 });
+      }
       if (finalLogoRef.current) {
         gsap.set(finalLogoRef.current, { opacity: 1 });
       }
@@ -237,6 +241,7 @@ export default function DragonPreloader() {
 
     let readinessResolved = false;
     let returnTriggered = false;
+    let originalLogoReady = false;
 
     const animState: DragonAnimationState = {
       orbitProgress: ENTRY_SECTOR, // Starts at upper-left open black space; completes 2 full turns back to ENTRY_SECTOR
@@ -246,7 +251,7 @@ export default function DragonPreloader() {
       waveAmp: 0.55,
       restMorph: 0,
       flightStretch: 1.14,
-      opacity: 0.5,
+      opacity: 0,
     };
 
     const measureViewport = (): ViewportMetrics => {
@@ -394,24 +399,24 @@ export default function DragonPreloader() {
         "<",
       );
 
-      // Step 4: Seamless crossfade to unmodified original complete logo
-      if (finalLogoRef.current) {
+      // Step 4: Seamless crossfade to unmodified original complete logo (only if loaded)
+      if (originalLogoReady && finalLogoRef.current) {
         tl.to(finalLogoRef.current, {
           opacity: 1,
           duration: 0.25,
           ease: "power1.inOut",
         });
-      }
 
-      tl.to(
-        animState,
-        {
-          opacity: 0,
-          duration: 0.1,
-          ease: "none",
-        },
-        ">",
-      );
+        tl.to(
+          animState,
+          {
+            opacity: 0,
+            duration: 0.1,
+            ease: "none",
+          },
+          ">",
+        );
+      }
 
       // Step 5: Brief hold so the complete original logo is clearly appreciated
       tl.to({}, { duration: 0.28 });
@@ -429,11 +434,21 @@ export default function DragonPreloader() {
     };
 
     const init = async () => {
+      // Load ring & final logo in background without blocking the flying dragon animation
+      loadImage(ASSET_ORIGINAL)
+        .then(() => {
+          if (active) originalLogoReady = true;
+        })
+        .catch(() => {
+          // Keep settled WebGL/canvas dragon if slow connection skips final image
+        });
+
       try {
+        // Load ring + dragon together (both preloaded in <head>, ~68 KB total)
+        // so the logo and flying dragon appear simultaneously in the exact same frame.
         const [, dragonImg] = await Promise.all([
           loadImage(ASSET_NO_DRAGON),
           loadImage(ASSET_DRAGON),
-          loadImage(ASSET_ORIGINAL),
         ]);
         if (!active || !canvasRef.current) return;
 
@@ -494,13 +509,22 @@ export default function DragonPreloader() {
 
         gsap.ticker.add(tickerFn);
 
+        // Reveal logo ring and moving dragon simultaneously
         gsap.to(animState, {
           opacity: 1,
           waveAmp: 1,
           duration: 0.3,
           ease: "power2.out",
         });
+        if (ringLogoRef.current) {
+          gsap.to(ringLogoRef.current, {
+            opacity: 1,
+            duration: 0.3,
+            ease: "power2.out",
+          });
+        }
 
+        // Wait until the full page loads; while pending, the dragon keeps orbiting smoothly
         await waitForAppReadiness(abortController.signal);
         if (active) {
           readinessResolved = true;
@@ -548,50 +572,62 @@ export default function DragonPreloader() {
           setIsMounted(false);
         }
       }}
-      className={`fixed inset-0 z-[9999] flex items-center justify-center bg-[#000000] select-none overflow-hidden overscroll-none will-change-transform ${
+      className={`fixed inset-x-0 top-0 bottom-0 z-[9999] min-h-[100lvh] w-full bg-[#000000] select-none overflow-hidden overscroll-none will-change-transform ${
         isExiting ? "pointer-events-none" : "pointer-events-auto"
       }`}
     >
-      {/* Centered logo stage — larger presence on mobile, generous black space on desktop */}
+      {/* Centered logo stage inside visible dynamic viewport so logo stays centered on mobile */}
       <div
-        ref={logoBoxRef}
-        className="relative aspect-square w-[min(68vw,54dvh,390px)]"
+        className="flex h-[100dvh] w-full items-center justify-center"
+        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        {/* Layer 2: Stationary original logo without the central dragon */}
-        <Image
-          src={ASSET_NO_DRAGON}
-          alt="Malda Food House emblem"
-          width={LOGO_SIZE}
-          height={LOGO_SIZE}
-          priority
-          unoptimized
-          draggable={false}
-          className="absolute inset-0 z-[1] h-full w-full object-contain pointer-events-none"
-        />
-
-        {/* Layer 4: Unmodified original complete logo for pixel-perfect final reconstruction */}
         <div
-          ref={finalLogoRef}
-          className="absolute inset-0 z-[10] h-full w-full opacity-0 pointer-events-none"
+          ref={logoBoxRef}
+          className="relative aspect-square w-[min(68vw,54dvh,390px)]"
         >
-          <Image
-            src={ASSET_ORIGINAL}
-            alt="Malda Food House — Pure Special Chinese"
-            width={LOGO_SIZE}
-            height={LOGO_SIZE}
-            priority
-            unoptimized
-            draggable={false}
-            className="h-full w-full object-contain pointer-events-none"
-          />
+          {/* Layer 2: Stationary original logo without the central dragon (revealed together with dragon) */}
+          <div
+            ref={ringLogoRef}
+            className="absolute inset-0 z-[1] h-full w-full opacity-0 pointer-events-none"
+          >
+            <Image
+              src={ASSET_NO_DRAGON}
+              alt="Malda Food House emblem"
+              width={LOGO_SIZE}
+              height={LOGO_SIZE}
+              priority
+              fetchPriority="high"
+              unoptimized
+              draggable={false}
+              className="h-full w-full object-contain pointer-events-none"
+            />
+          </div>
+
+          {/* Layer 4: Unmodified original complete logo for pixel-perfect final reconstruction */}
+          <div
+            ref={finalLogoRef}
+            className="absolute inset-0 z-[10] h-full w-full opacity-0 pointer-events-none"
+          >
+            <Image
+              src={ASSET_ORIGINAL}
+              alt="Malda Food House — Pure Special Chinese"
+              width={LOGO_SIZE}
+              height={LOGO_SIZE}
+              loading="eager"
+              fetchPriority="low"
+              unoptimized
+              draggable={false}
+              className="h-full w-full object-contain pointer-events-none"
+            />
+          </div>
         </div>
       </div>
 
-      {/* Layer 3: Full-viewport animated dragon soaring through the black space outside the logo */}
+      {/* Layer 3: Dragon canvas aligned to visible viewport (avoids stretching under mobile gesture bar) */}
       <canvas
         ref={canvasRef}
         aria-hidden="true"
-        className="fixed inset-0 z-[5] h-full w-full pointer-events-none"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-[100dvh] w-full"
       />
     </motion.div>
   );

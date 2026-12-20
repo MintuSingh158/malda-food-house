@@ -27,3 +27,9 @@ body {
 html[data-mfh-skip-preloader="1"] [data-mfh-preloader] {
   display: none !important;
 }
+
+html:not([data-mfh-skip-preloader="1"]):has([data-mfh-preloader][aria-busy="true"]),
+html:not([data-mfh-skip-preloader="1"]):has([data-mfh-preloader][aria-busy="true"]) body {
+  background-color: #000000;
+  overflow: hidden;
+}
